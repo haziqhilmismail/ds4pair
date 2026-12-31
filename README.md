@@ -36,7 +36,7 @@ powershell -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall
 
 ![Green gamepad, orange arrows, red cross](icons.png)
 
-Green means it's waiting for a controller, orange means it's writing to one, and red means the write failed. Windows 11 likes to hide new icons behind the `^` arrow, so you may want to drag it out.
+Green means it's waiting for a controller, orange means it's writing to one, and red means the write failed or you need to pair again. Windows 11 likes to hide new icons behind the `^` arrow, so you may want to drag it out.
 
 Right-click it to open the log or quit. You can also kill `DS4Pair.exe` in Task Manager. Nothing else stays running, though a write that has already started will finish. DS4Pair starts again when you sign in, or from the Start menu.
 
@@ -60,5 +60,7 @@ Only one Windows user per PC can use it. If a second user installs it, the first
 Open the log from the tray icon. The last few lines usually say why. `report 0x12 failed` on the first try is normal, because the controller often isn't ready yet, and DS4Pair retries for 20 seconds.
 
 If the log says the controller is paired with another device and you want it on this PC, pair it here once with Share and PS.
+
+If the icon says `re-pair needed`, Windows saved the pairing but never set up the part that reads the buttons. Writing the address again won't help. Remove the controller in Bluetooth settings, wait 15 seconds, and pair it again with Share and PS.
 
 This isn't a Sony product and Sony has nothing to do with it.
