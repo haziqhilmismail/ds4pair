@@ -23,7 +23,7 @@ static class DS4Pair
     const int FeatureLength = 64;
     // The tray reads these lines from the log. Each "write" run ends with one Result line.
     public const string Writing = "writing the pairing", Result = "result ";
-    public const int Restored = 0, Failed = 1, NoController = 2, OtherHost = 3;
+    public const int Restored = 0, Failed = 1, NoController = 2, OtherHost = 3, Incomplete = 4;
 
     public static readonly string LogFile = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "DS4Pair.log");
 
@@ -86,7 +86,7 @@ static class DS4Pair
             try
             {
                 int one = RestoreOne(path);
-                if (result == NoController || one == Failed || (one == Restored && result == OtherHost)) result = one;
+                if (result == NoController || one == Failed || (one == Incomplete && result != Failed) || (one == Restored && result == OtherHost)) result = one;
             }
             catch (Exception e) { error = e; } // the other controllers still get their turn
         }
@@ -106,7 +106,8 @@ static class DS4Pair
             // If the address is already correct, write again: the key cannot be read back, and an earlier write may have stopped before the commit.
             if (host != "000000000000" && host != adapter) { Log("this controller is paired with another device, nothing changed"); return OtherHost; }
 
-            byte[] key = LinkKey(Address(info, 1), adapter);
+            string controller = Address(info, 1);
+            byte[] key = LinkKey(controller, adapter);
             if (key == null) { Log("Windows has no DualShock 4 pairing for this controller. Pair it once over Bluetooth (hold Share + PS)"); return Failed; }
 
             var pair = new byte[FeatureLength];
@@ -127,8 +128,9 @@ static class DS4Pair
 
             Thread.Sleep(500);
             if (Address(Pairing(device), 10) != adapter) throw new IOException("the controller did not keep the address");
-            Log("pairing restored");
-            return Restored;
+            if (HasInputDevice(controller)) { Log("pairing restored"); return Restored; }
+            Log("address written, but Windows has no Bluetooth input device for this controller, so PS will not work. Remove it in the Bluetooth settings, wait 15 seconds, then pair it again (hold Share + PS)");
+            return Incomplete;
         }
     }
 
@@ -155,6 +157,24 @@ static class DS4Pair
         {
             var key = keys == null ? null : keys.GetValue(controller) as byte[];
             return key != null && key.Length == 16 ? key : null;
+        }
+    }
+
+    // Windows can save the key but not create the HID service (UUID 0x1124) that carries the buttons and sticks.
+    // Its entry stays in the registry while the controller is off, and goes away when the pairing is removed.
+    static bool HasInputDevice(string controller)
+    {
+        using (RegistryKey services = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\BTHENUM"))
+        {
+            if (services == null) return false;
+            foreach (string service in services.GetSubKeyNames())
+            {
+                if (!service.StartsWith("{00001124-", StringComparison.OrdinalIgnoreCase)) continue;
+                using (RegistryKey devices = services.OpenSubKey(service))
+                    foreach (string device in devices == null ? new string[0] : devices.GetSubKeyNames()) // null: removed since the listing
+                        if (device.IndexOf(controller, StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            }
+            return false;
         }
     }
 
@@ -261,6 +281,7 @@ static class Tray
                 int result = RunWriteTask();
                 if (result == DS4Pair.Restored) Show(Idle, "running, address written " + DateTime.Now.ToString("HH:mm"), "Address written. Unplug the controller and press PS.");
                 else if (result == DS4Pair.OtherHost) Show(Idle, "running", "Nothing changed: this controller is paired with another device.");
+                else if (result == DS4Pair.Incomplete) Show(Error, "re-pair needed", "Windows did not finish this pairing. Remove the controller in the Bluetooth settings, wait 15 seconds, then pair it again.");
                 else if (result != DS4Pair.NoController) Show(Error, "failed, see the log", "The address was not written. Right-click the icon and open the log.");
             }
             catch (Exception e) { Show(Error, "the write task did not work", e.Message); }
